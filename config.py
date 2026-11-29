@@ -1,0 +1,53 @@
+# Réglages de l'agent de candidatures. Modifie librement ce fichier.
+import os
+
+CANDIDAT = {
+    "nom": "Brice Attobrat",
+    "nom_complet": "ATTOBRAT Mockey Brice Elie",
+    "titre": "Développeur Web, Mobile et Data / IA Junior",
+    "telephone": os.environ.get("CANDIDAT_TELEPHONE", ""),  # secret GitHub, hors du code public
+    "portfolio": "https://yoshikawa22.github.io/portfolio/",
+    "linkedin": "https://www.linkedin.com/in/mockey-brice-elie-attobrat-8899ba311/",
+    "github": "https://github.com/yoshikawa22",
+    "disponibilite": "dès janvier 2027",
+}
+
+CV_PDF = "cv.pdf"                 # pièce jointe envoyée avec chaque candidature
+CV_NOM_FICHIER = "CV_Brice_Attobrat.pdf"
+
+MAX_PAR_JOUR = 12                 # plafond d'envois par jour
+OBJECTIF_PAR_JOUR = 10            # le récap signale si l'objectif n'est pas atteint
+PAUSE_ENTRE_ENVOIS = 45           # secondes entre deux e-mails (évite le blocage Gmail)
+EXPERIENCE_MAX_ANS = 3            # ignore les offres qui exigent plus d'années d'expérience
+SCAN_INITIAL = 700                # 1er lancement : nombre d'offres Educarriere récentes à parcourir
+
+# Mots du TITRE qui rendent une offre pertinente (sans accents, en minuscules).
+TITRE_POSITIF = [
+    r"developpeur", r"developer", r"developpement (web|mobile|logiciel|informatique|d.applications?)",
+    r"full ?stack", r"front[ -]?end", r"back[ -]?end", r"\bweb\b", r"\bmobile\b", r"flutter",
+    r"react", r"vue\.?js", r"\bphp\b", r"javascript", r"python", r"\bdata\b", r"donnees",
+    r"\bia\b", r"\bai\b", r"intelligence artificielle", r"machine learning", r"informatique",
+    r"informaticien", r"logiciel", r"software", r"programmeur", r"\bit\b", r"power ?bi",
+    r"\bbi\b", r"devops", r"\bsi\b", r"systemes? d.information", r"\bodoo\b", r"\bsql\b",
+    r"no[ -]?code", r"automatisation", r"\bn8n\b",
+]
+
+# Mots du TITRE qui excluent une offre (trop senior ou hors profil).
+TITRE_NEGATIF = [
+    r"senior", r"\bsr\b", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
+    r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
+    r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
+    r"community manager", r"marketing", r"juriste", r"\brh\b", r"enseignant",
+]
+
+# Compétences du CV : chaque présence dans l'offre augmente son score.
+COMPETENCES = [
+    "python", "javascript", "html", "css", "vue", "react", "react native", "flutter", "php",
+    "firebase", "sql", "mysql", "sqlite", "power bi", "pandas", "numpy", "machine learning",
+    "llm", "langchain", "n8n", "opencv", "api", "git", "figma", "ia", "data",
+]
+
+# Adresses à ne jamais utiliser comme destinataire.
+EMAILS_EXCLUS = [
+    "plainte@educarriere.net", "ci@educarriere.net", "votre@email.com", "info@educarriere.net",
+]
