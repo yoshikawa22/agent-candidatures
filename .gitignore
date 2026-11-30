@@ -3,3 +3,5 @@ __pycache__/
 .env
 cv.pdf
 logs/
+copie_cachee.txt
+data/

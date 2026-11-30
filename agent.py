@@ -7,11 +7,13 @@ Usage :
 Variables d'environnement requises pour l'envoi : GMAIL_USER, GMAIL_APP_PASSWORD.
 """
 import datetime as dt
+import hashlib
 import html
 import json
 import os
 import re
 import smtplib
+import socket
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -107,9 +109,15 @@ EDU = "https://emploi.educarriere.ci"
 
 
 def edu_dernier_id():
-    r = get(EDU + "/page/all")
-    ids = [int(x) for x in re.findall(r"offre-(\d+)-", r.text)] if r else []
-    return max(ids) if ids else None
+    # au réveil du PC le réseau met parfois quelques minutes à revenir : on réessaie pendant ~8 min
+    for essai in range(8):
+        r = get(EDU + "/page/all")
+        ids = [int(x) for x in re.findall(r"offre-(\d+)-", r.text)] if r is not None and r.ok else []
+        if ids:
+            return max(ids)
+        print(f"Educarriere : liste illisible (essai {essai + 1}/8), nouvel essai dans 60 s")
+        time.sleep(60)
+    return None
 
 
 def edu_offre(oid):
@@ -203,18 +211,37 @@ def rmo():
 
 # ---------------------------------------------------------------- envoi
 
-def envoyer(dest, sujet, corps, piece=None, nom_piece=None):
+def copie_cachee():
+    """Adresses en copie cachée de chaque candidature (fichier local, non publié sur GitHub)."""
+    f = ICI / "copie_cachee.txt"
+    if not f.exists():
+        return []
+    return [l.strip() for l in f.read_text(encoding="utf-8").splitlines() if "@" in l and not l.startswith("#")]
+
+
+def envoyer(dest, sujet, corps, piece=None, nom_piece=None, bcc=()):
     msg = EmailMessage()
     msg["From"] = f"{config.CANDIDAT['nom']} <{os.environ['GMAIL_USER']}>"
     msg["To"] = dest
+    if bcc:
+        msg["Bcc"] = ", ".join(bcc)  # send_message retire cet en-tête : le recruteur ne voit pas ces adresses
     msg["Subject"] = sujet
     msg.set_content(corps)
     if piece:
         msg.add_attachment(Path(piece).read_bytes(), maintype="application", subtype="pdf",
                            filename=nom_piece)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as s:
-        s.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
-        s.send_message(msg)
+    # coupure internet (adresse introuvable, délai dépassé) : on attend et on réessaie pendant ~5 min
+    for essai in range(6):
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+                s.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
+                s.send_message(msg)
+            return
+        except (socket.gaierror, ConnectionError, TimeoutError, smtplib.SMTPServerDisconnected):
+            if essai == 5:
+                raise
+            print(f"  connexion perdue, nouvel essai dans 60 s ({essai + 1}/5)")
+            time.sleep(60)
 
 
 def recap(envoyees, attente, manuelles, erreurs):
@@ -244,13 +271,25 @@ def recap(envoyees, attente, manuelles, erreurs):
 
 # ---------------------------------------------------------------- programme principal
 
+def verifier_proprietaire():
+    """Cet agent postule au nom de son propriétaire : il refuse de tourner avec un autre compte Gmail.
+    Seule l'empreinte SHA-256 de l'adresse figure dans le code public, jamais l'adresse elle-même."""
+    adresse = os.environ.get("GMAIL_USER", "").strip().lower()
+    if hashlib.sha256(adresse.encode()).hexdigest() != config.PROPRIETAIRE_SHA256:
+        sys.exit("Ce compte Gmail n'est pas celui du propriétaire de l'agent. Pour l'utiliser pour vous-même, "
+                 "remplacez CANDIDAT et PROPRIETAIRE_SHA256 dans config.py par vos propres informations.")
+
+
 def main():
     test = "--test" in sys.argv
+    verifier_proprietaire()
     etat = charger_etat()
     deja_emails = {e["email"].lower() for e in etat["envoyees"]}
     vues = set(etat["vues"])
 
     nouvelles = educarriere(etat)
+    if not nouvelles and etat["dernier_id_educarriere"] is None:
+        print("ATTENTION : Educarriere inaccessible, principale source d'adresses e-mail.")
     manuelles = []
 
     def collecter(nom, fn):
@@ -300,7 +339,8 @@ def main():
     etat["manuelles_vues"] = (list(deja_manuelles) + [f"{o['source']}:{o['id']}" for o in manuelles_nouvelles])[-3000:]
 
     # file d'attente : offres encore ouvertes, une seule candidature par recruteur
-    file = [o for o in etat["file_attente"] if date_limite_ok(o) and o["email"].lower() not in deja_emails]
+    file = [o for o in etat["file_attente"] if date_limite_ok(o) and pertinente(o["titre"])
+            and o["email"].lower() not in deja_emails]
     file.sort(key=lambda o: (-o.get("score", 0), o.get("date_limite") or "9999"))
 
     envoyees, erreurs = [], []
@@ -314,7 +354,7 @@ def main():
             print(f"\n=== À : {o['email']}\nObjet : {sujet}\n{corps}")
         else:
             try:
-                envoyer(o["email"], sujet, corps, ICI / config.CV_PDF, config.CV_NOM_FICHIER)
+                envoyer(o["email"], sujet, corps, ICI / config.CV_PDF, config.CV_NOM_FICHIER, copie_cachee())
                 time.sleep(config.PAUSE_ENTRE_ENVOIS)
             except Exception as e:  # on continue avec les autres offres
                 erreurs.append(f"{o['titre']} ({o['email']}) : {e}")
@@ -337,8 +377,11 @@ def main():
                                  "email": o["email"], "url": o["url"]})
     etat["vues"] = list(vues)
     sauver_etat(etat)
-    envoyer(os.environ["GMAIL_USER"], f"[Agent candidatures] {len(envoyees)} envoyées le "
-            f"{AUJOURDHUI.strftime('%d/%m')}", rapport)
+    try:
+        envoyer(os.environ["GMAIL_USER"], f"[Agent candidatures] {len(envoyees)} envoyées le "
+                f"{AUJOURDHUI.strftime('%d/%m')}", rapport)
+    except Exception as e:
+        print(f"Récapitulatif non envoyé : {e}")
 
 
 if __name__ == "__main__":

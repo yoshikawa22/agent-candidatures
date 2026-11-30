@@ -12,7 +12,10 @@ CANDIDAT = {
     "disponibilite": "dès janvier 2027",
 }
 
-CV_PDF = "cv.pdf"                 # pièce jointe envoyée avec chaque candidature
+# empreinte SHA-256 de l'adresse Gmail du propriétaire : l'agent refuse de tourner avec un autre compte
+PROPRIETAIRE_SHA256 = "9a23af1f4ef5c825642d3ef924aa1359bb31618e89a58527e7ff573d620c493f"
+
+CV_PDF = "cv.pdf"                # pièce jointe envoyée avec chaque candidature
 CV_NOM_FICHIER = "CV_Brice_Attobrat.pdf"
 
 MAX_PAR_JOUR = 12                 # plafond d'envois par jour
@@ -45,7 +48,7 @@ AGEPE_MOTS = ["informatique", "développeur", "data", "web", "digital"]
 
 # Mots du TITRE qui excluent une offre (trop senior ou hors profil).
 TITRE_NEGATIF = [
-    r"senior", r"\bsr\b", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
+    r"senior", r"\bsr\b", r"forage", r"dynamitage", r"\bdrill", r"\bblast", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
     r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
     r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
     r"community manager", r"marketing", r"juriste", r"\brh\b", r"enseignant",

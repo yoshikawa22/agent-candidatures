@@ -6,7 +6,7 @@
 $user = Read-Host "Adresse Gmail d'envoi"
 $sec = Read-Host "Mot de passe d'application Gmail (16 lettres, sans espaces)" -AsSecureString
 $pwd_ = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-$tel = Read-Host "Téléphone à mettre dans la signature (ex. +225 01 52 72 43 62)"
+$tel = Read-Host "Téléphone à mettre dans la signature (ex. +225 07 00 00 00 00)"
 
 [Environment]::SetEnvironmentVariable('GMAIL_USER', $user.Trim(), 'User')
 [Environment]::SetEnvironmentVariable('GMAIL_APP_PASSWORD', ($pwd_ -replace '\s', ''), 'User')

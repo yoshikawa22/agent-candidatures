@@ -16,4 +16,5 @@ foreach ($v in 'GMAIL_USER', 'GMAIL_APP_PASSWORD', 'CANDIDAT_TELEPHONE') {
 $env:PYTHONIOENCODING = 'utf-8'
 $python = 'C:\Users\simplon\AppData\Local\Python\pythoncore-3.14-64\python.exe'
 $args_ = @('-u', 'agent.py'); if ($Test) { $args_ += '--test' }
-& $python @args_ *>&1 | Tee-Object -FilePath $log -Append
+# journal toujours en UTF-8 (Tee-Object de PowerShell 5 écrit en UTF-16 et mélange les encodages)
+& $python @args_ 2>&1 | ForEach-Object { "$_" } | ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }

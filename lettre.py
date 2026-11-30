@@ -71,7 +71,7 @@ def rediger(offre):
     elif entreprise.isupper() and len(entreprise) > 4:
         entreprise = entreprise.title()
     tel = re.sub(r"\D", "", c["telephone"])
-    if len(tel) == 13 and tel.startswith("225"):  # +225 01 52 72 43 62
+    if len(tel) == 13 and tel.startswith("225"):  # +225 07 00 00 00 00
         tel = "+225 " + " ".join(tel[i:i + 2] for i in range(3, 13, 2))
     else:
         tel = c["telephone"]
