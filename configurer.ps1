@@ -1,5 +1,5 @@
 # À lancer UNE fois, par toi, dans une fenêtre PowerShell :
-#   cd $HOME\Documents\agent-candidatures ; .\configurer.ps1
+#   cd $HOME\projets\agent-candidatures ; .\configurer.ps1
 # Enregistre ton Gmail et ton mot de passe d'application dans tes variables Windows (compte utilisateur).
 # Rien n'est écrit dans les fichiers du projet.
 
