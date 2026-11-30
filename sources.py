@@ -113,7 +113,9 @@ def linkedin(get):
     res, vus = [], set()
     for mots, lieu, remote in recherches:
         url = ("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?"
-               f"keywords={quote(mots)}&location={quote(lieu)}&f_TPR=r86400&start=0"
+               f"keywords={quote(mots)}&location={quote(lieu)}&start=0"
+               # Côte d'Ivoire : 7 derniers jours (peu d'offres) ; télétravail : 24 h
+               + ("&f_TPR=r86400" if remote else "&f_TPR=r604800")
                + (f"&f_WT={remote}" if remote else ""))
         r = get(url)
         if not r or r.status_code != 200:
