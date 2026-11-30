@@ -32,13 +32,27 @@ TITRE_POSITIF = [
     r"no[ -]?code", r"automatisation", r"\bn8n\b",
 ]
 
+TITRE_POSITIF += [r"\bengineer", r"\bdev\b", r"stagiaire informatique", r"\bstage\b.*(info|dev|data|web)"]
+
+# Recherches LinkedIn (offres des dernières 24 h, lecture publique sans connexion)
+LINKEDIN_MOTS_CI = ["développeur", "developer", "data analyst", "data scientist",
+                    "intelligence artificielle", "informatique", "stage développeur"]
+LINKEDIN_MOTS_REMOTE = ["junior developer", "junior web developer", "junior data analyst",
+                        "développeur junior", "junior python developer", "junior flutter developer"]
+
+# Recherches sur l'Agence Emploi Jeunes (agenceemploijeunes.ci)
+AGEPE_MOTS = ["informatique", "développeur", "data", "web", "digital"]
+
 # Mots du TITRE qui excluent une offre (trop senior ou hors profil).
 TITRE_NEGATIF = [
     r"senior", r"\bsr\b", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
     r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
     r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
     r"community manager", r"marketing", r"juriste", r"\brh\b", r"enseignant",
-    r"business", r"immobilier", r"secretaire", r"confirme", r"\bmf\b",
+    r"business", r"immobilier", r"secretaire", r"confirme", r"\bmf\b", r"\bstaff\b",
+    r"\biii\b", r"\biv\b", r"sales", r"recruiter", r"account executive",
+    r"entwickler", r"deutsch", r"m/w/d", r"m/f/d", r"interviewer", r"\bii\b", r"\(usa\)",
+    r"leader", r"\bl[3-9]\b", r"engineer [2-9]\b",
 ]
 
 # Compétences du CV : chaque présence dans l'offre augmente son score.

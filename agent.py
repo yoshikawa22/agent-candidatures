@@ -21,6 +21,7 @@ from pathlib import Path
 import requests
 
 import config
+import sources
 from lettre import rediger, sans_accents
 
 ICI = Path(__file__).parent
@@ -227,9 +228,17 @@ def recap(envoyees, attente, manuelles, erreurs):
     if erreurs:
         l += ["", "Échecs d'envoi :"] + [f"  - {e}" for e in erreurs]
     l += ["", f"En attente pour demain : {len(attente)}"]
-    l += ["", f"À postuler toi-même ({len(manuelles)}, candidature en ligne) :"]
-    for o in manuelles[:40]:
-        l.append(f"  - [{o['source']}] {o['titre']} : {o['url']}")
+    l += ["", f"À postuler toi-même ({len(manuelles)} nouvelles offres, candidature en ligne) :"]
+    par_source = {}
+    for o in manuelles:
+        par_source.setdefault(o["source"], []).append(o)
+    for src, offres in par_source.items():
+        l += ["", f"[{src}] {len(offres)} offre(s)"]
+        for o in offres[:15]:
+            details = " | ".join(x for x in (o.get("entreprise"), o.get("lieu")) if x)
+            l.append(f"  - {o['titre']}" + (f" ({details})" if details else "") + f" : {o['url']}")
+        if len(offres) > 15:
+            l.append(f"  ... et {len(offres) - 15} autres")
     return "\n".join(l)
 
 
@@ -243,6 +252,26 @@ def main():
 
     nouvelles = educarriere(etat)
     manuelles = []
+
+    def collecter(nom, fn):
+        try:
+            res = [o for o in fn(get) if pertinente(o["titre"])]
+        except Exception as e:  # une plateforme en panne ne bloque pas les autres
+            print(f"{nom} : erreur {e}")
+            return []
+        print(f"{nom} : {len(res)} offres correspondent au profil")
+        return res
+
+    # Novojob : on lit le détail des offres pertinentes pour trouver une adresse e-mail
+    for o in collecter("Novojob", sources.novojob):
+        if f"novojob:{o['id']}" not in vues:
+            sources.novojob_details(o, get, texte, EMAIL_RE)
+            if pertinente(o["titre"]):
+                (nouvelles if o.get("email") else manuelles).append(o)
+    manuelles += collecter("Agence Emploi Jeunes", sources.agepe)
+    manuelles += collecter("LinkedIn", sources.linkedin)
+    for fn in sources.TELETRAVAIL:
+        manuelles += collecter(fn.__name__, fn)
     for o in nouvelles:
         cle = f"{o['source']}:{o['id']}"
         if cle in vues:
@@ -262,6 +291,10 @@ def main():
 
     for o in emploi_ci() + rmo():
         manuelles.append(o)
+    uniques = {}
+    for o in manuelles:
+        uniques.setdefault(f"{o['source']}:{o['id']}", o)
+    manuelles = list(uniques.values())
     deja_manuelles = set(etat.get("manuelles_vues", []))
     manuelles_nouvelles = [o for o in manuelles if f"{o['source']}:{o['id']}" not in deja_manuelles]
     etat["manuelles_vues"] = (list(deja_manuelles) + [f"{o['source']}:{o['id']}" for o in manuelles_nouvelles])[-3000:]
