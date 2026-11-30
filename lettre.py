@@ -64,7 +64,17 @@ def objet(offre):
 def rediger(offre):
     c = CANDIDAT
     poste = offre["titre"]
-    entreprise = offre.get("entreprise") or "votre entreprise"
+    entreprise = (offre.get("entreprise") or "").strip()
+    if not entreprise or re.fullmatch(r"(une |l.)?(entreprise|societe|cabinet|structure|confidentiel|"
+                                      r"anonyme|client|recruteur)s?( .{0,20})?", sans_accents(entreprise)):
+        entreprise = "votre entreprise"
+    elif entreprise.isupper() and len(entreprise) > 4:
+        entreprise = entreprise.title()
+    tel = re.sub(r"\D", "", c["telephone"])
+    if len(tel) == 13 and tel.startswith("225"):  # +225 01 52 72 43 62
+        tel = "+225 " + " ".join(tel[i:i + 2] for i in range(3, 13, 2))
+    else:
+        tel = c["telephone"]
     cat = categorie(offre)
     para = PARAGRAPHES[cat]
     if cat != "general":
@@ -86,7 +96,7 @@ Veuillez agréer, Madame, Monsieur, l'expression de mes salutations distinguées
 
 {c['nom_complet']}
 {c['titre']}
-{c['telephone']}
+{tel}
 Portfolio : {c['portfolio']}
 LinkedIn : {c['linkedin']}
 GitHub : {c['github']}

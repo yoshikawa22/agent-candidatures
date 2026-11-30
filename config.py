@@ -38,6 +38,7 @@ TITRE_NEGATIF = [
     r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
     r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
     r"community manager", r"marketing", r"juriste", r"\brh\b", r"enseignant",
+    r"business", r"immobilier", r"secretaire", r"confirme", r"\bmf\b",
 ]
 
 # Compétences du CV : chaque présence dans l'offre augmente son score.
