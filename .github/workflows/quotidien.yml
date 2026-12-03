@@ -2,7 +2,7 @@ name: Candidatures quotidiennes
 
 on:
   schedule:
-    - cron: "0 7 * * *"   # tous les jours à 7 h (heure d'Abidjan = UTC)
+    - cron: "0 9 * * 1-5"   # du lundi au vendredi à 9 h (heure d'Abidjan = UTC), pas le week-end
   workflow_dispatch:
     inputs:
       test:

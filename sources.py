@@ -4,13 +4,30 @@ Chaque fonction renvoie une liste d'offres {source, id, titre, url, entreprise?,
 Les offres avec un e-mail de candidature sont envoyées automatiquement ; les autres vont dans le
 récapitulatif « à postuler toi-même ».
 """
+import datetime as dt
 import html
 import json
 import re
 import time
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
 import config
+
+
+def _date_rss(s):
+    """« Mon, 01 Dec 2026 10:00:00 +0000 » -> « 2026-12-01 » (None si illisible)."""
+    try:
+        return parsedate_to_datetime(s.strip()).date().isoformat()
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _date_unix(n):
+    try:
+        return dt.datetime.fromtimestamp(int(n), dt.timezone.utc).date().isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 # Télétravail : on écarte seulement les offres réservées à des pays précis (USA, Inde...).
 REMOTE_OK = re.compile(r"worldwide|anywhere|global|emea|francophone|france|international", re.I)
@@ -151,16 +168,18 @@ def remotive(get):
         d = _json(get("https://remotive.com/api/remote-jobs", params={"category": cat, "limit": 100}))
         for j in (d or {}).get("jobs", []):
             if _remote_accepte(j.get("candidate_required_location")):
-                res.append({"source": "remotive", "id": str(j["id"]), "titre": j["title"],
-                            "entreprise": j.get("company_name"), "url": j["url"],
-                            "lieu": j.get("candidate_required_location")})
+                res.append({"source": "remotive", "source_nom": "Remotive", "langue": "en", "id": str(j["id"]),
+                            "titre": j["title"], "entreprise": j.get("company_name"), "url": j["url"],
+                            "lieu": j.get("candidate_required_location"), "publiee": j.get("publication_date"),
+                            "description": j.get("description", "")})
     return res
 
 
 def remoteok(get):
     d = _json(get("https://remoteok.com/api")) or []
-    return [{"source": "remoteok", "id": str(j.get("id")), "titre": j.get("position", ""),
-             "entreprise": j.get("company"), "url": j.get("url"), "lieu": j.get("location")}
+    return [{"source": "remoteok", "source_nom": "RemoteOK", "langue": "en", "id": str(j.get("id")),
+             "titre": j.get("position", ""), "entreprise": j.get("company"), "url": j.get("url"),
+             "lieu": j.get("location"), "publiee": j.get("date"), "description": j.get("description", "")}
             for j in d[1:] if isinstance(j, dict) and j.get("position")
             and _remote_accepte(j.get("location"))]
 
@@ -171,8 +190,10 @@ def jobicy(get):
         d = _json(get("https://jobicy.com/api/v2/remote-jobs", params={"count": 50, "tag": tag}))
         for j in (d or {}).get("jobs", []):
             if _remote_accepte(j.get("jobGeo")):
-                res.append({"source": "jobicy", "id": str(j["id"]), "titre": html.unescape(j["jobTitle"]),
-                            "entreprise": j.get("companyName"), "url": j["url"], "lieu": j.get("jobGeo")})
+                res.append({"source": "jobicy", "source_nom": "Jobicy", "langue": "en", "id": str(j["id"]),
+                            "titre": html.unescape(j["jobTitle"]), "entreprise": j.get("companyName"),
+                            "url": j["url"], "lieu": j.get("jobGeo"), "publiee": j.get("pubDate"),
+                            "description": j.get("jobDescription", "")})
     return res
 
 
@@ -187,20 +208,26 @@ def weworkremotely(get):
             t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
             l = re.search(r"<link>(.*?)</link>", item)
             reg = re.search(r"<region>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</region>", item, re.S)
+            desc = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", item, re.S)
+            pub = re.search(r"<pubDate>(.*?)</pubDate>", item, re.S)
             if not t or not l:
                 continue
             ent, _, titre = html.unescape(t.group(1)).partition(": ")
             if _remote_accepte(reg.group(1) if reg else ""):
-                res.append({"source": "weworkremotely", "id": l.group(1), "titre": titre or ent,
-                            "entreprise": ent if titre else None, "url": l.group(1),
-                            "lieu": reg.group(1) if reg else None})
+                res.append({"source": "weworkremotely", "source_nom": "We Work Remotely", "langue": "en",
+                            "id": l.group(1), "titre": titre or ent, "entreprise": ent if titre else None,
+                            "url": l.group(1), "lieu": reg.group(1) if reg else None,
+                            "publiee": _date_rss(pub.group(1)) if pub else None,
+                            "description": html.unescape(desc.group(1)) if desc else ""})
     return res
 
 
 def arbeitnow(get):
     d = _json(get("https://www.arbeitnow.com/api/job-board-api")) or {}
-    return [{"source": "arbeitnow", "id": j["slug"], "titre": j["title"],
-             "entreprise": j.get("company_name"), "url": j["url"], "lieu": "Remote"}
+    return [{"source": "arbeitnow", "source_nom": "Arbeitnow", "langue": "en", "id": j["slug"],
+             "titre": j["title"], "entreprise": j.get("company_name"), "url": j["url"], "lieu": "Remote",
+             "publiee": _date_unix(j.get("created_at")),
+             "description": j.get("description", "")}
             for j in d.get("data", []) if j.get("remote")]
 
 

@@ -10,6 +10,7 @@ CANDIDAT = {
     "linkedin": "https://www.linkedin.com/in/mockey-brice-elie-attobrat-8899ba311/",
     "github": "https://github.com/yoshikawa22",
     "disponibilite": "dès janvier 2027",
+    "disponibilite_en": "from January 2027",
 }
 
 # empreinte SHA-256 de l'adresse Gmail du propriétaire : l'agent refuse de tourner avec un autre compte
@@ -23,6 +24,7 @@ OBJECTIF_PAR_JOUR = 10            # le récap signale si l'objectif n'est pas at
 PAUSE_ENTRE_ENVOIS = 45           # secondes entre deux e-mails (évite le blocage Gmail)
 EXPERIENCE_MAX_ANS = 3            # ignore les offres qui exigent plus d'années d'expérience
 SCAN_INITIAL = 700                # 1er lancement : nombre d'offres Educarriere récentes à parcourir
+AGE_MAX_OFFRE_JOURS = 30          # offres sans date limite (télétravail...) : ignorées si publiées depuis plus longtemps
 
 # Mots du TITRE qui rendent une offre pertinente (sans accents, en minuscules).
 TITRE_POSITIF = [
@@ -35,7 +37,24 @@ TITRE_POSITIF = [
     r"no[ -]?code", r"automatisation", r"\bn8n\b",
 ]
 
-TITRE_POSITIF += [r"\bengineer", r"\bdev\b", r"stagiaire informatique", r"\bstage\b.*(info|dev|data|web)"]
+TITRE_POSITIF += [r"(software|data|web|ml|ai|machine learning|front[ -]?end|back[ -]?end|full ?stack|mobile|devops|"
+                  r"cloud|qa|test|python|javascript|react|flutter|ios|android|platform|integration|automation) engineer",
+                  r"\bdev\b", r"stagiaire informatique", r"\bstage\b.*(info|dev|data|web)"]
+
+# Postes proches du profil (élargissement demandé) : digital, support, réseau, formation au numérique
+TITRE_POSITIF += [
+    r"community manager", r"\bdigital", r"numerique", r"marketing digital", r"webmaster", r"e-?commerce",
+    r"\bux\b", r"\bui\b", r"(web|ui|ux) ?designer", r"help ?desk", r"support (informatique|technique|it|applicatif)",
+    r"technicien.*(info|reseau|support|maintenance|telecom|systeme)", r"administrateur (reseau|systeme|base)",
+    r"formateur.*(informatique|digital|numerique|developpement (web|mobile|logiciel|d.applications?|informatique)|"
+    r"data|\bweb\b|bureautique|code|programmation)", r"saisie",
+]
+
+# Offres antérieures : offres Educarriere des derniers mois dont la date limite n'est pas encore dépassée
+# (les offres de plus d'un mois ont presque toutes une date limite dépassée : inutile de remonter plus loin)
+SPONTANEES_PAR_PASSAGE = 150      # anciennes offres Educarriere lues à chaque passage (en remontant le temps)
+SPONTANEES_PROFONDEUR = 1500      # ~1 mois d'offres Educarriere
+TEMPS_MAX_ANTERIEURES = 240       # secondes au plus pour cette étape (Educarriere est parfois très lent)
 
 # Recherches LinkedIn (offres des dernières 24 h, lecture publique sans connexion)
 LINKEDIN_MOTS_CI = ["développeur", "developer", "data analyst", "data scientist",
@@ -49,9 +68,9 @@ AGEPE_MOTS = ["informatique", "développeur", "data", "web", "digital"]
 # Mots du TITRE qui excluent une offre (trop senior ou hors profil).
 TITRE_NEGATIF = [
     r"senior", r"\bsr\b", r"forage", r"dynamitage", r"\bdrill", r"\bblast", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
-    r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
+    r"(?<!community )manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
     r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
-    r"community manager", r"marketing", r"juriste", r"\brh\b", r"enseignant",
+    r"marketing(?! digital)", r"promoteur", r"merchandis", r"\bvendeu", r"juriste", r"\brh\b", r"enseignant",
     r"business", r"immobilier", r"secretaire", r"confirme", r"\bmf\b", r"\bstaff\b",
     r"\biii\b", r"\biv\b", r"sales", r"recruiter", r"account executive",
     r"entwickler", r"deutsch", r"m/w/d", r"m/f/d", r"interviewer", r"\bii\b", r"\(usa\)",
@@ -69,3 +88,6 @@ COMPETENCES = [
 EMAILS_EXCLUS = [
     "plainte@educarriere.net", "ci@educarriere.net", "votre@email.com", "info@educarriere.net",
 ]
+# Adresses des plateformes elles-mêmes (pied de page, contact du site) : jamais des recruteurs
+EMAILS_PLATEFORMES = (r"no-?reply|educarriere|novojob|emploi\.ci|rmo-|rmo\.|agenceemploijeunes|agepe|remotive|"
+                      r"remoteok|jobicy|weworkremotely|arbeitnow|linkedin|example|sentry|wixpress|\.png$|\.jpe?g$")

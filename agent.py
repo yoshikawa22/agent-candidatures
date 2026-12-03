@@ -31,21 +31,27 @@ ETAT = ICI / "data" / "etat.json"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     "(KHTML, like Gecko) Chrome/130 Safari/537.36"}
 AUJOURDHUI = dt.date.today()
+DEBUT = time.time()
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 session = requests.Session()
 session.headers.update(UA)
 
 
-def get(url, **kw):
-    for essai in range(3):
+def get(url, timeout=15, **kw):
+    # 2 essais de 15 s au plus : une page qui ne répond pas coûte ~35 s, et non plus ~2 min
+    for essai in range(2):
         try:
-            r = session.get(url, timeout=30, **kw)
+            r = session.get(url, timeout=timeout, **kw)
             r.encoding = r.encoding if r.encoding and r.encoding.lower() != "iso-8859-1" else "utf-8"
             return r
         except requests.RequestException:
-            time.sleep(5 * (essai + 1))
+            time.sleep(5)
     return None
+
+
+def heure():
+    return dt.datetime.now().strftime("%H:%M:%S")
 
 
 def texte(html_brut):
@@ -98,9 +104,41 @@ def score(offre):
     return s
 
 
-def date_limite_ok(offre):
-    dl = offre.get("date_limite")
-    return not dl or dl >= AUJOURDHUI.isoformat()
+def date_limite_iso(offre):
+    """Date limite de l'offre au format AAAA-MM-JJ (accepte aussi JJ/MM/AAAA et les dates avec heure), sinon None."""
+    dl = str(offre.get("date_limite") or "").strip()
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", dl)
+    if m:
+        return m.group(0)
+    m = re.match(r"(\d{2})/(\d{2})/(\d{4})", dl)
+    if m:
+        return f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+    return None
+
+
+def date_limite_ok(offre, date_obligatoire=False):
+    """Vrai si la date limite n'est pas dépassée. Sans date connue : accepté, sauf si date_obligatoire."""
+    dl = date_limite_iso(offre)
+    if not dl:
+        return not date_obligatoire and not offre.get("date_limite")
+    return dl >= AUJOURDHUI.isoformat()
+
+
+def il_y_a(jours):
+    return (AUJOURDHUI - dt.timedelta(days=jours)).isoformat()
+
+
+def trop_ancienne(offre):
+    """Offre publiée il y a plus de AGE_MAX_OFFRE_JOURS (sites sans date limite, ex. télétravail)."""
+    publiee = date_limite_iso({"date_limite": offre.get("publiee")})
+    return bool(publiee) and publiee < il_y_a(config.AGE_MAX_OFFRE_JOURS)
+
+
+def encore_valable(offre):
+    """Date limite non dépassée, offre pas trop ancienne, et pas restée trop longtemps en file d'attente."""
+    ajoutee = offre.get("ajoutee")
+    return (date_limite_ok(offre) and not trop_ancienne(offre)
+            and not (ajoutee and not offre.get("date_limite") and ajoutee < il_y_a(config.AGE_MAX_OFFRE_JOURS)))
 
 
 # ---------------------------------------------------------------- Educarriere
@@ -111,7 +149,7 @@ EDU = "https://emploi.educarriere.ci"
 def edu_dernier_id():
     # au réveil du PC le réseau met parfois quelques minutes à revenir : on réessaie pendant ~8 min
     for essai in range(8):
-        r = get(EDU + "/page/all")
+        r = get(EDU + "/page/all", timeout=60)  # grosse page (~300 Ko), parfois lente à venir
         ids = [int(x) for x in re.findall(r"offre-(\d+)-", r.text)] if r is not None and r.ok else []
         if ids:
             return max(ids)
@@ -166,8 +204,8 @@ def educarriere(etat):
         return []
     debut = etat["dernier_id_educarriere"] or dernier - int(os.environ.get("SCAN_INITIAL", config.SCAN_INITIAL))
     ids = list(range(debut + 1, dernier + 31))
-    print(f"Educarriere : lecture des offres {ids[0]} à {ids[-1]}")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    print(f"[{heure()}] Educarriere : lecture des offres {ids[0]} à {ids[-1]}")
+    with ThreadPoolExecutor(max_workers=6) as pool:
         resultats = list(pool.map(edu_offre, ids))
     trouvees = [o for o in resultats if o]
     if trouvees:
@@ -175,6 +213,84 @@ def educarriere(etat):
     offres = [o for o in trouvees if pertinente(o["titre"])]
     print(f"  {len(trouvees)} offres lues, {len(offres)} correspondent au profil")
     return offres
+
+
+def spontanees_educarriere(etat, deja_emails):
+    """Remonte le temps sur Educarriere (quelques centaines d'offres par passage, ~6 mois au total) et garde
+    les offres du domaine ENCORE OUVERTES (date limite non dépassée) avec une adresse e-mail : réserve d'offres
+    antérieures, utilisée quand les offres du jour ne suffisent pas. Candidature normale au poste, pas spontanée."""
+    haut = etat.get("dernier_id_educarriere")
+    if not haut:
+        return
+    curseur = etat.get("spontane_curseur") or haut
+    limite = haut - config.SPONTANEES_PROFONDEUR
+    if curseur <= limite:
+        return
+    ids = list(range(curseur, max(limite, curseur - config.SPONTANEES_PAR_PASSAGE), -1))
+    print(f"[{heure()}] Offres antérieures encore ouvertes : lecture des offres {ids[-1]} à {ids[0]}")
+    # par paquets, avec un temps maximal : si Educarriere est lent, on s'arrête et on reprend au prochain passage
+    anciennes, debut, lus = [], time.time(), 0
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for i in range(0, len(ids), 12):
+            if time.time() - debut > config.TEMPS_MAX_ANTERIEURES:
+                print(f"  Educarriere trop lent : arrêt après {lus} offres, reprise au prochain passage")
+                break
+            paquet = ids[i:i + 12]
+            anciennes += [o for o in pool.map(edu_offre, paquet) if o]
+            lus += len(paquet)
+    if not lus:
+        return
+    etat["spontane_curseur"] = ids[lus - 1] - 1
+    reserve = etat.setdefault("spontanees", [])
+    connus = {o["email"].lower() for o in reserve} | deja_emails
+    for o in anciennes:
+        # seulement les offres encore ouvertes : pas de candidature pour une offre dont la date limite est dépassée
+        if (o.get("email") and pertinente(o["titre"]) and o["email"].lower() not in connus
+                and date_limite_ok(o, date_obligatoire=True)
+                and experience_exigee(o["description"]) <= config.EXPERIENCE_MAX_ANS):
+            o["score"] = score(o)
+            o["anterieure"] = True
+            for cle in ("description", "lien_candidature"):
+                o.pop(cle, None)
+            reserve.append(o)
+            connus.add(o["email"].lower())
+    print(f"  {len(anciennes)} anciennes offres lues ; réserve de recruteurs : {len(reserve)}")
+
+
+# ---------------------------------------------------------------- e-mail sur les autres plateformes
+
+PLATEFORMES_RE = re.compile(config.EMAILS_PLATEFORMES, re.I)
+NON_RECRUTEMENT_RE = re.compile(r"accommodation|accessib|disabilit|handicap|privacy|gdpr|dpo|legal|security|"
+                                r"press|media|abuse|support@|help@|billing|invoice|sales@|info@|contact@", re.I)
+CANDIDATURE_RE = re.compile(r"\bcv\b|curriculum|resume|résumé|candidature|postuler|dossier|lettre de motivation|"
+                            r"apply|application|send (us )?your|envoy|adress(er|ez)|recrutement|recruit|hiring", re.I)
+NOMS_SOURCES = {"agepe": "Agence Emploi Jeunes", "emploi.ci": "Emploi.ci", "rmo": "RMO Jobcenter",
+                "novojob": "Novojob"}
+
+
+def trouver_email(o):
+    """Cherche une adresse de candidature dans la description de l'offre, sinon dans sa page."""
+    o.setdefault("source_nom", NOMS_SOURCES.get(o["source"], o["source"]))
+    desc = o.get("description") or ""
+    if not desc and o.get("url"):
+        r = get(o["url"])
+        if r is not None and r.ok:
+            desc = r.text
+    desc = texte(desc) if "<" in desc else desc
+    o["description"] = desc[:8000]
+    # on ne garde qu'une adresse citée pour POSTULER (« envoyez votre CV à… », « apply at… ») :
+    # jamais les contacts accessibilité, confidentialité, presse ou support des grandes entreprises
+    for m in EMAIL_RE.finditer(desc):
+        e = m.group(0).rstrip(".")
+        if PLATEFORMES_RE.search(e) or NON_RECRUTEMENT_RE.search(e) or e.lower() in config.EMAILS_EXCLUS:
+            continue
+        contexte = desc[max(0, m.start() - 160):m.start()].lower()
+        if NON_RECRUTEMENT_RE.search(contexte[-80:]):
+            continue
+        if CANDIDATURE_RE.search(contexte):
+            o["email"] = e
+            break
+    return o
 
 
 # ---------------------------------------------------------------- sites sans e-mail (à faire soi-même)
@@ -251,7 +367,11 @@ def recap(envoyees, attente, manuelles, erreurs):
         l.append(f"(Objectif de {config.OBJECTIF_PAR_JOUR} non atteint : pas assez d'offres adaptées "
                  "avec une adresse e-mail. Postule aux offres ci-dessous.)")
     for o in envoyees:
-        l.append(f"  - {o['titre']} | {o.get('entreprise', '?')} | {o['email']} | {o['url']}")
+        genre = ("[offre antérieure] " if o.get("anterieure") else "[spontanée] " if o.get("spontanee")
+                 else "[télétravail] " if o.get("langue") == "en" else "")
+        if o.get("date_limite"):
+            genre += f"(limite {date_limite_iso(o) or o['date_limite']}) "
+        l.append(f"  - {genre}{o['titre']} | {o.get('entreprise') or '?'} | {o['email']} | {o['url']}")
     if erreurs:
         l += ["", "Échecs d'envoi :"] + [f"  - {e}" for e in erreurs]
     l += ["", f"En attente pour demain : {len(attente)}"]
@@ -284,8 +404,12 @@ def main():
     test = "--test" in sys.argv
     verifier_proprietaire()
     etat = charger_etat()
+    # garde-fou si l'agent est relancé dans la journée (tâche rattrapée, lancement manuel) : un seul passage par jour
+    if not test and "--force" not in sys.argv and etat.get("derniere_execution") == AUJOURDHUI.isoformat():
+        print("Passage du jour déjà effectué.")
+        return
     deja_emails = {e["email"].lower() for e in etat["envoyees"]}
-    vues = set(etat["vues"])
+    vues = dict.fromkeys(etat["vues"])  # dict : garde l'ordre, pour ne conserver que les plus récentes
 
     nouvelles = educarriere(etat)
     if not nouvelles and etat["dernier_id_educarriere"] is None:
@@ -294,7 +418,7 @@ def main():
 
     def collecter(nom, fn):
         try:
-            res = [o for o in fn(get) if pertinente(o["titre"])]
+            res = [o for o in fn(get) if pertinente(o["titre"]) and not trop_ancienne(o)]
         except Exception as e:  # une plateforme en panne ne bloque pas les autres
             print(f"{nom} : erreur {e}")
             return []
@@ -315,8 +439,8 @@ def main():
         cle = f"{o['source']}:{o['id']}"
         if cle in vues:
             continue
-        vues.add(cle)
-        if not date_limite_ok(o):
+        vues[cle] = None
+        if not encore_valable(o):
             continue
         exp = experience_exigee(o["description"])
         if exp > config.EXPERIENCE_MAX_ANS:
@@ -324,6 +448,8 @@ def main():
             continue
         if o.get("email"):
             o["score"] = score(o)
+            o["ajoutee"] = AUJOURDHUI.isoformat()
+            o.pop("description", None)
             etat["file_attente"].append(o)
         elif o.get("lien_candidature"):
             manuelles.append({**o, "url": o["lien_candidature"]})
@@ -336,46 +462,96 @@ def main():
     manuelles = list(uniques.values())
     deja_manuelles = set(etat.get("manuelles_vues", []))
     manuelles_nouvelles = [o for o in manuelles if f"{o['source']}:{o['id']}" not in deja_manuelles]
-    etat["manuelles_vues"] = (list(deja_manuelles) + [f"{o['source']}:{o['id']}" for o in manuelles_nouvelles])[-3000:]
+    # liste ordonnée (plus anciennes d'abord) : la coupe [-3000:] garde bien les plus récentes
+    etat["manuelles_vues"] = (etat.get("manuelles_vues", [])
+                              + [f"{o['source']}:{o['id']}" for o in manuelles_nouvelles])[-3000:]
+
+    # toutes plateformes (sauf LinkedIn, qui interdit l'automatisation) : on cherche une adresse e-mail
+    # de candidature dans la description ou la page de chaque nouvelle offre
+    a_lire = [o for o in manuelles_nouvelles if not o["source"].startswith("linkedin")][:120]
+    print(f"[{heure()}] Recherche d'adresses e-mail dans {len(a_lire)} offres")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(trouver_email, a_lire))
+    restantes, trouvees = [], 0
+    for o in manuelles_nouvelles:
+        if (o.get("email") and encore_valable(o)
+                and experience_exigee(o.get("description", "")) <= config.EXPERIENCE_MAX_ANS):
+            o["score"] = score(o)
+            o["ajoutee"] = AUJOURDHUI.isoformat()
+            o.pop("description", None)
+            etat["file_attente"].append(o)
+            trouvees += 1
+        else:
+            o.pop("description", None)
+            restantes.append(o)
+    manuelles_nouvelles = restantes
+    print(f"Autres plateformes : {trouvees} offre(s) avec une adresse e-mail de candidature")
 
     # file d'attente : offres encore ouvertes, une seule candidature par recruteur
-    file = [o for o in etat["file_attente"] if date_limite_ok(o) and pertinente(o["titre"])
+    file = [o for o in etat["file_attente"] if encore_valable(o) and pertinente(o["titre"])
             and o["email"].lower() not in deja_emails]
     file.sort(key=lambda o: (-o.get("score", 0), o.get("date_limite") or "9999"))
 
     envoyees, erreurs = [], []
-    for o in file:
-        if len(envoyees) >= config.MAX_PAR_JOUR:
-            break
+
+    def postuler(o):
         if o["email"].lower() in deja_emails:
-            continue
+            return
+        if not encore_valable(o):  # dernière vérification juste avant l'envoi
+            print(f"  ignorée (date limite dépassée ou offre trop ancienne) : {o['titre']}")
+            return
         sujet, corps = rediger(o)
         if test:
             print(f"\n=== À : {o['email']}\nObjet : {sujet}\n{corps}")
         else:
             try:
                 envoyer(o["email"], sujet, corps, ICI / config.CV_PDF, config.CV_NOM_FICHIER, copie_cachee())
-                time.sleep(config.PAUSE_ENTRE_ENVOIS)
             except Exception as e:  # on continue avec les autres offres
                 erreurs.append(f"{o['titre']} ({o['email']}) : {e}")
-                continue
+                return
+            # enregistré tout de suite : si le PC s'éteint en plein envoi, on ne réécrit pas au même recruteur
+            etat["envoyees"].append({"date": AUJOURDHUI.isoformat(), "source": o["source"], "id": o["id"],
+                                     "titre": o["titre"], "entreprise": o.get("entreprise"),
+                                     "email": o["email"], "url": o["url"],
+                                     "date_limite": date_limite_iso(o),
+                                     "anterieure": bool(o.get("anterieure")),
+                                     "spontanee": bool(o.get("spontanee"))})
+            sauver_etat(etat)
+            time.sleep(config.PAUSE_ENTRE_ENVOIS)
         deja_emails.add(o["email"].lower())
         envoyees.append(o)
+
+    for o in file:
+        if len(envoyees) >= config.MAX_PAR_JOUR:
+            break
+        postuler(o)
+
+    # pas assez d'offres du jour : offres Educarriere des derniers mois encore ouvertes
+    if len(envoyees) < config.OBJECTIF_PAR_JOUR:
+        spontanees_educarriere(etat, deja_emails)
+        reserve = sorted((o for o in etat.get("spontanees", []) if o["email"].lower() not in deja_emails
+                          and date_limite_ok(o, date_obligatoire=True)),
+                         key=lambda o: -o.get("score", 0))
+        for o in reserve:
+            if len(envoyees) >= config.OBJECTIF_PAR_JOUR:
+                break
+            postuler(o)
+        # on retire de la réserve les recruteurs déjà contactés et les offres expirées (ou sans date limite)
+        etat["spontanees"] = [o for o in etat.get("spontanees", []) if o["email"].lower() not in deja_emails
+                              and date_limite_ok(o, date_obligatoire=True)]
 
     ids_envoyes = {(o["source"], o["id"]) for o in envoyees}
     etat["file_attente"] = [o for o in file if (o["source"], o["id"]) not in ids_envoyes
                             and o["email"].lower() not in deja_emails][:200]
     rapport = recap(envoyees, etat["file_attente"], manuelles_nouvelles, erreurs)
     print("\n" + rapport)
+    print(f"\n[{heure()}] Durée totale : {int(time.time() - DEBUT) // 60} min {int(time.time() - DEBUT) % 60} s")
 
     if test:
         print("\n(Mode test : rien n'a été envoyé ni enregistré.)")
         return
-    for o in envoyees:
-        etat["envoyees"].append({"date": AUJOURDHUI.isoformat(), "source": o["source"], "id": o["id"],
-                                 "titre": o["titre"], "entreprise": o.get("entreprise"),
-                                 "email": o["email"], "url": o["url"]})
     etat["vues"] = list(vues)
+    etat["derniere_execution"] = AUJOURDHUI.isoformat()
     sauver_etat(etat)
     try:
         envoyer(os.environ["GMAIL_USER"], f"[Agent candidatures] {len(envoyees)} envoyées le "
