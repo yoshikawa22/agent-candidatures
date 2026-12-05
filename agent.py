@@ -85,6 +85,20 @@ def pertinente(titre):
     return any(re.search(p, t) for p in config.TITRE_POSITIF)
 
 
+def teletravail(offre):
+    return offre.get("langue") == "en" or offre.get("source") == "linkedin télétravail"
+
+
+def a_abidjan(offre):
+    """Offre en Côte d'Ivoire située à Abidjan, ou sans ville précisée. Le télétravail est toujours accepté."""
+    if teletravail(offre):
+        return True
+    lieu = sans_accents(offre.get("lieu") or "").strip(" .,-")
+    if not lieu or re.fullmatch(r"(en )?(cote d.ivoire|ci|rci|ivory coast)", lieu):
+        return True
+    return bool(re.search(config.QUARTIERS_ABIDJAN, lieu))
+
+
 def experience_exigee(desc):
     """Plus petit nombre d'années d'expérience exigé dans l'offre (0 si non précisé)."""
     d = sans_accents(desc)
@@ -245,7 +259,7 @@ def spontanees_educarriere(etat, deja_emails):
     connus = {o["email"].lower() for o in reserve} | deja_emails
     for o in anciennes:
         # seulement les offres encore ouvertes : pas de candidature pour une offre dont la date limite est dépassée
-        if (o.get("email") and pertinente(o["titre"]) and o["email"].lower() not in connus
+        if (o.get("email") and pertinente(o["titre"]) and a_abidjan(o) and o["email"].lower() not in connus
                 and date_limite_ok(o, date_obligatoire=True)
                 and experience_exigee(o["description"]) <= config.EXPERIENCE_MAX_ANS):
             o["score"] = score(o)
@@ -327,20 +341,10 @@ def rmo():
 
 # ---------------------------------------------------------------- envoi
 
-def copie_cachee():
-    """Adresses en copie cachée de chaque candidature (fichier local, non publié sur GitHub)."""
-    f = ICI / "copie_cachee.txt"
-    if not f.exists():
-        return []
-    return [l.strip() for l in f.read_text(encoding="utf-8").splitlines() if "@" in l and not l.startswith("#")]
-
-
-def envoyer(dest, sujet, corps, piece=None, nom_piece=None, bcc=()):
+def envoyer(dest, sujet, corps, piece=None, nom_piece=None):
     msg = EmailMessage()
     msg["From"] = f"{config.CANDIDAT['nom']} <{os.environ['GMAIL_USER']}>"
     msg["To"] = dest
-    if bcc:
-        msg["Bcc"] = ", ".join(bcc)  # send_message retire cet en-tête : le recruteur ne voit pas ces adresses
     msg["Subject"] = sujet
     msg.set_content(corps)
     if piece:
@@ -418,7 +422,7 @@ def main():
 
     def collecter(nom, fn):
         try:
-            res = [o for o in fn(get) if pertinente(o["titre"]) and not trop_ancienne(o)]
+            res = [o for o in fn(get) if pertinente(o["titre"]) and a_abidjan(o) and not trop_ancienne(o)]
         except Exception as e:  # une plateforme en panne ne bloque pas les autres
             print(f"{nom} : erreur {e}")
             return []
@@ -440,7 +444,7 @@ def main():
         if cle in vues:
             continue
         vues[cle] = None
-        if not encore_valable(o):
+        if not encore_valable(o) or not a_abidjan(o):
             continue
         exp = experience_exigee(o["description"])
         if exp > config.EXPERIENCE_MAX_ANS:
@@ -455,7 +459,8 @@ def main():
             manuelles.append({**o, "url": o["lien_candidature"]})
 
     for o in emploi_ci() + rmo():
-        manuelles.append(o)
+        if a_abidjan(o):
+            manuelles.append(o)
     uniques = {}
     for o in manuelles:
         uniques.setdefault(f"{o['source']}:{o['id']}", o)
@@ -488,7 +493,7 @@ def main():
     print(f"Autres plateformes : {trouvees} offre(s) avec une adresse e-mail de candidature")
 
     # file d'attente : offres encore ouvertes, une seule candidature par recruteur
-    file = [o for o in etat["file_attente"] if encore_valable(o) and pertinente(o["titre"])
+    file = [o for o in etat["file_attente"] if encore_valable(o) and pertinente(o["titre"]) and a_abidjan(o)
             and o["email"].lower() not in deja_emails]
     file.sort(key=lambda o: (-o.get("score", 0), o.get("date_limite") or "9999"))
 
@@ -505,7 +510,7 @@ def main():
             print(f"\n=== À : {o['email']}\nObjet : {sujet}\n{corps}")
         else:
             try:
-                envoyer(o["email"], sujet, corps, ICI / config.CV_PDF, config.CV_NOM_FICHIER, copie_cachee())
+                envoyer(o["email"], sujet, corps, ICI / config.CV_PDF, config.CV_NOM_FICHIER)
             except Exception as e:  # on continue avec les autres offres
                 erreurs.append(f"{o['titre']} ({o['email']}) : {e}")
                 return

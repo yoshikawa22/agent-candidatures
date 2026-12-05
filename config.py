@@ -41,14 +41,17 @@ TITRE_POSITIF += [r"(software|data|web|ml|ai|machine learning|front[ -]?end|back
                   r"cloud|qa|test|python|javascript|react|flutter|ios|android|platform|integration|automation) engineer",
                   r"\bdev\b", r"stagiaire informatique", r"\bstage\b.*(info|dev|data|web)"]
 
-# Postes proches du profil (élargissement demandé) : digital, support, réseau, formation au numérique
+# Postes très proches du profil (web, design d'interface, formation au code)
 TITRE_POSITIF += [
-    r"community manager", r"\bdigital", r"numerique", r"marketing digital", r"webmaster", r"e-?commerce",
-    r"\bux\b", r"\bui\b", r"(web|ui|ux) ?designer", r"help ?desk", r"support (informatique|technique|it|applicatif)",
-    r"technicien.*(info|reseau|support|maintenance|telecom|systeme)", r"administrateur (reseau|systeme|base)",
-    r"formateur.*(informatique|digital|numerique|developpement (web|mobile|logiciel|d.applications?|informatique)|"
-    r"data|\bweb\b|bureautique|code|programmation)", r"saisie",
+    r"webmaster", r"\bux\b", r"\bui\b", r"(web|ui|ux) ?designer",
+    r"formateur.*(developpement (web|mobile|logiciel|d.applications?|informatique)|data|\bweb\b|code|programmation)",
 ]
+
+# Offres en Côte d'Ivoire : seulement Abidjan (ville ou commune citée). Lieu non précisé (« Côte d'Ivoire ») accepté.
+# Les offres de télétravail ne sont pas concernées.
+QUARTIERS_ABIDJAN = (r"abidjan|cocody|angre|riviera|deux plateaux|2 plateaux|yopougon|marcory|zone ?4|bietry|"
+                     r"koumassi|plateau|abobo|treichville|adjame|port[- ]?bouet|vridi|attecoube|bingerville|"
+                     r"anyama|songon|palmeraie|faya|williamsville")
 
 # Offres antérieures : offres Educarriere des derniers mois dont la date limite n'est pas encore dépassée
 # (les offres de plus d'un mois ont presque toutes une date limite dépassée : inutile de remonter plus loin)
@@ -68,9 +71,9 @@ AGEPE_MOTS = ["informatique", "développeur", "data", "web", "digital"]
 # Mots du TITRE qui excluent une offre (trop senior ou hors profil).
 TITRE_NEGATIF = [
     r"senior", r"\bsr\b", r"forage", r"dynamitage", r"\bdrill", r"\bblast", r"directeur", r"director", r"\bdsi\b", r"\bchef\b(?!.*junior)",
-    r"(?<!community )manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
+    r"manager(?!.*junior)", r"\blead\b", r"architecte", r"expert", r"principal", r"head of",
     r"responsable(?!.*junior)", r"commercial", r"vente", r"comptab", r"chauffeur",
-    r"marketing(?! digital)", r"promoteur", r"merchandis", r"\bvendeu", r"juriste", r"\brh\b", r"enseignant",
+    r"marketing", r"community", r"saisie", r"fibre optique", r"promoteur", r"merchandis", r"\bvendeu", r"juriste", r"\brh\b", r"enseignant",
     r"business", r"immobilier", r"secretaire", r"confirme", r"\bmf\b", r"\bstaff\b",
     r"\biii\b", r"\biv\b", r"sales", r"recruiter", r"account executive",
     r"entwickler", r"deutsch", r"m/w/d", r"m/f/d", r"interviewer", r"\bii\b", r"\(usa\)",
